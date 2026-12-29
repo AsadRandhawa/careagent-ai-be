@@ -10,12 +10,14 @@ datasource db {
 }
 
 model User {
-  id                    String          @id @default(uuid())
-  email                 String          @unique
-  password              String
-  documents             Json?           @default("[]")
-  businessIdentity      String?
-  brandVoice            String?
+  id                      String            @id @default(uuid())
+  email                   String            @unique
+  password                String
+  workspaceId             String?
+  defaultWorkspace        Workspace?        @relation("DefaultWorkspace", fields: [workspaceId], references: [id], onDelete: SetNull)
+  documents               Json?             @default("[]")
+  businessIdentity        String?
+  brandVoice              String?
   // Account-specific addendum injected into generateNativeDraft()'s system
   // prompt, appended after businessIdentity/brandVoice and before KB
   // snippets. Used for accounts that need custom business rules beyond
@@ -24,30 +26,32 @@ model User {
   // leads-chatbot Python service's rag.py as part of retiring that
   // service (see Option A knowledge-base unification). Null/empty for
   // every other account — no behavior change for anyone else.
-  nativeRagPromptAddendum String?        @db.Text
-  googleTokens          Json?
-  createdAt             DateTime        @default(now())
-  updatedAt             DateTime        @updatedAt
-  whatsappPhoneNumberId String?
-  whatsappToken         String?
-  whatsappWabaId        String?
-  gmailEnabled          Boolean         @default(true)
-  lastSeenEscalAt       DateTime?
-  lastSeenInboxAt       DateTime?
-  aiAutoDrafting        Boolean         @default(true)
-  autoClassification    Boolean         @default(true)
-  sentimentTracking     Boolean         @default(false)
-  plan                  String          @default("startup")
-  stripeCustomerId      String?
-  stripeSubscriptionId  String?
-  livechatEnabled       Boolean         @default(false)
-  livechatToken         String?         @unique
-  facebookConnected     Boolean         @default(false)
-  facebookPageId        String?
-  facebookPageName      String?
-  facebookPageToken     String?
-  facebookEnabled       Boolean         @default(true)
-  instagramBusinessId   String?
+  nativeRagPromptAddendum String?           @db.Text
+  googleTokens            Json?
+  createdAt               DateTime          @default(now())
+  updatedAt               DateTime          @updatedAt
+  whatsappPhoneNumberId   String?
+  whatsappToken           String?
+  whatsappWabaId          String?
+  gmailEnabled            Boolean           @default(true)
+  lastSeenEscalAt         DateTime?
+  lastSeenInboxAt         DateTime?
+  aiAutoDrafting          Boolean           @default(true)
+  autoClassification      Boolean           @default(true)
+  sentimentTracking       Boolean           @default(false)
+  plan                    String            @default("startup")
+  stripeCustomerId        String?
+  stripeSubscriptionId    String?
+  paddleCustomerId        String?           @unique
+  paddleSubscriptionId    String?           @unique
+  livechatEnabled         Boolean           @default(false)
+  livechatToken           String?           @unique
+  facebookConnected       Boolean           @default(false)
+  facebookPageId          String?
+  facebookPageName        String?
+  facebookPageToken       String?
+  facebookEnabled         Boolean           @default(true)
+  instagramBusinessId     String?
   // Instagram Business Login access token — a DIFFERENT credential from
   // facebookPageToken, confirmed the hard way: this app uses the newer
   // Instagram API with Business Login (instagram_business_basic /
@@ -60,70 +64,101 @@ model User {
   // permissions or tester status. Manually obtained per account for now
   // (no automated OAuth flow wired up in CareAgent's own Channels page
   // yet) — see the SQL in the migration notes for how this gets set.
-  instagramAccessToken  String?
+  instagramAccessToken    String?
   // Help Desk / complaint system integration — opt-in per account, since
   // this is a real external system (currently Leads University's, but
   // built generically so any account's own Help Desk could plug in with
   // a different base URL). Off by default: nothing about complaint
   // handling activates unless both are set.
-  complaintDeskEnabled  Boolean         @default(false)
-  complaintApiBaseUrl   String?
-  instagramConnected    Boolean         @default(false)
-  instagramEnabled      Boolean         @default(true)
-  instagramAutoSend     Boolean         @default(false)
+  complaintDeskEnabled    Boolean           @default(false)
+  complaintApiBaseUrl     String?
+  instagramConnected      Boolean           @default(false)
+  instagramEnabled        Boolean           @default(true)
+  instagramAutoSend       Boolean           @default(false)
   // Website Live Chat auto-send — opt-in, off by default, same pattern as
   // instagramAutoSend. Website Live Chat has never had AI auto-reply for
   // any account before this — see tryAutoReplyWebsiteNative().
-  livechatAutoSend      Boolean         @default(false)
+  livechatAutoSend        Boolean           @default(false)
   // WhatsApp auto-send — opt-in, off by default. Previously, this was
   // implicit for whichever accounts appeared in the now-removed
   // EXTERNAL_RAG_MAP (routing to an external Python service). Now an
   // explicit per-account field like Instagram/Live Chat, gating
   // tryAutoReplyWhatsAppNative() — every other WhatsApp account stays
   // human-review-only until explicitly opted in.
-  whatsappAutoSend      Boolean         @default(false)
+  whatsappAutoSend        Boolean           @default(false)
   // Facebook Messenger auto-send — same opt-in pattern. Facebook never
   // had a native auto-reply function at all until this field — see
   // tryAutoReplyFacebookNative(). Genuinely more likely to hit Meta's
   // 24-hour messaging window than other channels, since Messenger
   // enforces that policy strictly — see the (#10) error handling in
   // /api/facebook/reply and this function's own send call.
-  facebookAutoSend      Boolean         @default(false)
-  instagramUsername     String?
+  facebookAutoSend        Boolean           @default(false)
+  instagramUsername       String?
   // Super admin controls (see /api/admin/* in server.js). A suspended
   // account cannot log in and gets no AI replies. replyLimitOverride
   // replaces the plan's monthly AI reply allowance; null = plan default.
-  suspended             Boolean         @default(false)
-  suspendedReason       String?
-  suspendedAt           DateTime?
-  replyLimitOverride    Int?
-  aiUsage               AiUsage[]
-  chatSessions          ChatSession[]
-  documentChunks        DocumentChunk[]
-  tickets               Ticket[]
-  leads                 Lead[]
-  complaints            Complaint[]
-  autoReplyChanges      AutoReplyChange[]
+  suspended               Boolean           @default(false)
+  suspendedReason         String?
+  suspendedAt             DateTime?
+  replyLimitOverride      Int?
+  // Multi-AI Provider configuration (OpenAI vs self-hosted Local AI).
+  // Existing tenants default to "openai" with fallback disabled.
+  aiProvider              String            @default("openai")
+  localAiBaseUrl          String?
+  localAiModel            String?
+  localAiApiKeyEncrypted  String?           @db.Text
+  localAiTemperature      Float             @default(0.3)
+  localAiMaxTokens        Int               @default(256)
+  localAiTimeoutMs        Int               @default(180000)
+  localAiContextWindow    Int               @default(4096)
+  aiFallbackEnabled       Boolean           @default(false)
+  localAiLastTestedAt     DateTime?
+  localAiLastStatus       String?
+  localAiLastError        String?
+  localAiLastLatencyMs    Int?
+  aiProviderUpdatedAt     DateTime?
+  // Per-tenant Lead Qualification & Automated Follow-up configuration
+  leadAutomationConfig    Json?
+  aiUsage                 AiUsage[]
+  chatSessions            ChatSession[]
+  documentChunks          DocumentChunk[]
+  tickets                 Ticket[]
+  leads                   Lead[]
+  complaints              Complaint[]
+  autoReplyChanges        AutoReplyChange[]
+  followUpCycles          FollowUpCycle[]
+  followUpJobs            FollowUpJob[]
+  leadAuditLogs           LeadAuditLog[]
+  subscriptions           Subscription[]
+  addOns                  AddOn[]
+  ownedWorkspaces         Workspace[]       @relation("WorkspaceOwner")
+  workspaceMemberships    WorkspaceMember[]
+  createdWorkspaceInvites WorkspaceInvite[] @relation("InviteCreator")
+  assignedTickets         Ticket[]          @relation("TicketAssignee")
 }
 
 model AutoReplyChange {
-  id        String   @id @default(uuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  channel   String
-  enabled   Boolean
-  createdAt DateTime @default(now())
+  id          String     @id @default(uuid())
+  userId      String
+  workspaceId String?
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  channel     String
+  enabled     Boolean
+  createdAt   DateTime   @default(now())
 
   @@index([userId])
+  @@index([workspaceId])
 }
 
 model DocumentChunk {
-  id        String                @id @default(uuid())
-  userId    String
-  docName   String
-  content   String
-  embedding Unsupported("vector")
-  createdAt DateTime              @default(now())
+  id             String                @id @default(uuid())
+  userId         String
+  workspaceId    String?
+  docName        String
+  content        String
+  embedding      Unsupported("vector")
+  createdAt      DateTime              @default(now())
   // Optional regex (as a string, matched case-insensitively) — when set,
   // this chunk is force-included whenever the raw customer message
   // matches, regardless of similarity ranking. Ports the curated-fact
@@ -133,15 +168,19 @@ model DocumentChunk {
   // rather than rely purely on ranking, force-include them by keyword.
   // Null for ordinary chunks — no behavior change for anyone else.
   triggerPattern String?
-  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace      Workspace?            @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([userId, docName])
+  @@index([workspaceId])
 }
 
 model Ticket {
-  id               String    @id @default(uuid())
+  id               String          @id @default(uuid())
   userId           String
+  workspaceId      String?
+  assignedToUserId String?
   externalId       String
   threadId         String?
   customerName     String
@@ -149,50 +188,59 @@ model Ticket {
   phoneNumber      String?
   subject          String?
   content          String
-  channel          String    @default("gmail")
-  status           String    @default("new")
-  sentiment        String    @default("Neutral")
-  category         String    @default("General")
-  urgency          Int       @default(1)
-  receivedAt       DateTime  @default(now())
+  channel          String          @default("gmail")
+  status           String          @default("new")
+  sentiment        String          @default("Neutral")
+  category         String          @default("General")
+  urgency          Int             @default(1)
+  receivedAt       DateTime        @default(now())
   resolvedAt       DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
   escalationReason String?
   Message          Message[]
-  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace        Workspace?      @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  assignedTo       User?           @relation("TicketAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
   lead             Lead?
   complaints       Complaint[]
+  followUpCycles   FollowUpCycle[]
 
   @@unique([userId, externalId])
   @@unique([userId, channel, threadId])
   @@index([userId, status])
   @@index([userId, receivedAt])
   @@index([userId, channel])
+  @@index([workspaceId, status])
 }
 
 model ChatSession {
-  id          String        @id @default(uuid())
-  userId      String
-  visitorId   String
-  visitorName String        @default("Visitor")
-  status      String        @default("active")
+  id               String          @id @default(uuid())
+  userId           String
+  workspaceId      String?
+  visitorId        String
+  visitorName      String          @default("Visitor")
+  status           String          @default("active")
   // Mirrors Ticket.status === 'escalated' / escalationReason — set by
   // tryAutoReplyWebsiteNative() when the native AI can't confidently
   // answer. Separate boolean rather than overloading `status`, since
   // `status` already means active/resolved (session lifecycle), not
   // AI-confidence — a session can be active AND escalated at once.
-  escalated         Boolean  @default(false)
-  escalationReason  String?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  messages    ChatMessage[]
-  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  complaints  Complaint[]
+  escalated        Boolean         @default(false)
+  escalationReason String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  messages         ChatMessage[]
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace        Workspace?      @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  complaints       Complaint[]
+  lead             Lead?
+  followUpCycles   FollowUpCycle[]
 
   @@index([userId])
   @@index([userId, status])
   @@index([visitorId])
+  @@index([workspaceId, status])
 }
 
 model ChatMessage {
@@ -219,41 +267,44 @@ model ChatMessage {
 // available, but the shape here (name/email/department/description in,
 // trackingNumber + status out) matches the brief's described requirements.
 model Complaint {
-  id               String       @id @default(uuid())
-  userId           String
-  ticketId         String?
-  chatSessionId    String?
-  channel          String       // whatsapp | facebook | instagram | website | gmail
+  id            String  @id @default(uuid())
+  userId        String
+  workspaceId   String?
+  ticketId      String?
+  chatSessionId String?
+  channel       String // whatsapp | facebook | instagram | website | gmail
 
   // The external Help Desk system's own tracking number, returned by its
   // register API — this is what the student later provides to check
   // status, not an internal CareAgent id.
-  trackingNumber   String       @unique
+  trackingNumber String @unique
 
   // Collected from the student during the conversational qualifying-
   // question flow before registering.
   complainantName  String
   complainantEmail String
   department       String
-  description      String       @db.Text
+  description      String @db.Text
 
   // Synced FROM the external track API on demand, not computed locally —
   // that system is the actual source of truth (admins update status on
   // their own portal, not through CareAgent). "submitted" is our own
   // local default before the first sync confirms a real status.
-  status           String       @default("submitted")
-  lastSyncedAt     DateTime?
+  status       String    @default("submitted")
+  lastSyncedAt DateTime?
 
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  ticket           Ticket?      @relation(fields: [ticketId], references: [id], onDelete: SetNull)
-  chatSession      ChatSession? @relation(fields: [chatSessionId], references: [id], onDelete: SetNull)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace?   @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  ticket      Ticket?      @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  chatSession ChatSession? @relation(fields: [chatSessionId], references: [id], onDelete: SetNull)
 
   @@index([userId, status])
   @@index([userId, channel])
   @@index([trackingNumber])
+  @@index([workspaceId, status])
 }
 
 model Message {
@@ -275,11 +326,16 @@ model Message {
 // per conversation. Ticket relation is 1:1 (@unique on ticketId) since a
 // lead is derived from a single conversation, not spread across several.
 model Lead {
-  id                   String   @id @default(uuid())
-  userId               String
-  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  ticketId             String   @unique
-  ticket               Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  id            String       @id @default(uuid())
+  userId        String
+  workspaceId   String?
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace     Workspace?   @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  ticketId      String?      @unique
+  ticket        Ticket?      @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  chatSessionId String?      @unique
+  chatSession   ChatSession? @relation(fields: [chatSessionId], references: [id], onDelete: Cascade)
+  channel       String       @default("whatsapp")
 
   // AI-populated from the conversation — never edited by hand
   name                 String
@@ -291,32 +347,145 @@ model Lead {
   programInterest      String?
   keyConcerns          String?
 
-  // Human-editable workflow fields
-  callStatus           String?
-  reasons              String?
-  leadStatus           String   @default("New")
-  handledBy            String?
-  otherNotes           String?
+  // Intelligent Lead Qualification & Engagement Lifecycle
+  qualificationStatus   String    @default("NEW") // NEW | QUALIFIED | ELIMINATED
+  engagementStatus      String    @default("ACTIVE") // ACTIVE | WAITING_FOR_REPLY | NOT_REPLYING | LOST
+  qualificationReason   String?   @db.Text
+  eliminationReason     String?   @db.Text
+  lostReason            String?   @db.Text
+  customerIntent        String?
+  requiresCustomerReply Boolean   @default(false)
+  followUpEligible      Boolean   @default(false)
+  followUpOptOut        Boolean   @default(false)
+  manualLock            Boolean   @default(false)
+  humanTakeover         Boolean   @default(false)
+  lastCustomerReplyAt   DateTime?
+  lastOutgoingMessageAt DateTime?
+  lastQualifiedAt       DateTime?
+  eliminatedAt          DateTime?
+  lostAt                DateTime?
+  recoveredAt           DateTime?
 
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  // Human-editable workflow fields
+  callStatus String?
+  reasons    String?
+  leadStatus String  @default("New")
+  handledBy  String?
+  otherNotes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  followUpCycles FollowUpCycle[]
+  auditLogs      LeadAuditLog[]
 
   @@index([userId])
   @@index([userId, interestLevel])
   @@index([userId, leadStatus])
+  @@index([userId, qualificationStatus])
+  @@index([userId, engagementStatus])
+  @@index([userId, channel])
+  @@index([workspaceId, qualificationStatus])
+}
+
+model FollowUpCycle {
+  id                    String        @id @default(uuid())
+  userId                String
+  workspaceId           String?
+  user                  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace             Workspace?    @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  leadId                String
+  lead                  Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  ticketId              String?
+  ticket                Ticket?       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  chatSessionId         String?
+  chatSession           ChatSession?  @relation(fields: [chatSessionId], references: [id], onDelete: Cascade)
+  channel               String
+  status                String        @default("ACTIVE") // ACTIVE | COMPLETED | CANCELLED | LOST | PAUSED
+  startedAt             DateTime      @default(now())
+  attemptsCompleted     Int           @default(0)
+  nextFollowUpAt        DateTime?
+  finalResponseDeadline DateTime?
+  cancelledAt           DateTime?
+  cancellationReason    String?
+  completedAt           DateTime?
+  version               Int           @default(1)
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  jobs                  FollowUpJob[]
+
+  @@index([userId, status])
+  @@index([leadId, status])
+  @@index([workspaceId, status])
+}
+
+model FollowUpJob {
+  id                String        @id @default(uuid())
+  userId            String
+  workspaceId       String?
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace         Workspace?    @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  cycleId           String
+  cycle             FollowUpCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  attemptNumber     Int
+  scheduledAt       DateTime
+  status            String        @default("PENDING") // PENDING | PROCESSING | SENT | CANCELLED | FAILED | BLOCKED | SKIPPED
+  generatedMessage  String?       @db.Text
+  aiProvider        String?
+  aiModel           String?
+  externalMessageId String?
+  idempotencyKey    String        @unique
+  lockedAt          DateTime?
+  lockedBy          String?
+  sentAt            DateTime?
+  failedAt          DateTime?
+  failureReason     String?       @db.Text
+  retryCount        Int           @default(0)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@unique([cycleId, attemptNumber])
+  @@index([status, scheduledAt])
+  @@index([userId, status])
+  @@index([workspaceId, status])
+}
+
+model LeadAuditLog {
+  id             String     @id @default(uuid())
+  userId         String
+  workspaceId    String?
+  user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace      Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  leadId         String
+  lead           Lead       @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  actorType      String // ai | operator | system
+  actorEmail     String?
+  action         String
+  previousStatus String?
+  newStatus      String?
+  reason         String?    @db.Text
+  metadata       Json?
+  createdAt      DateTime   @default(now())
+
+  @@index([userId, leadId])
+  @@index([createdAt])
+  @@index([workspaceId, leadId])
 }
 
 // AI replies generated per client per calendar month (UTC). Incremented
 // by generateNativeDraft() in server.js and checked against the plan limit.
 model AiUsage {
-  id        String   @id @default(uuid())
-  userId    String
-  month     String   // "YYYY-MM"
-  aiReplies Int      @default(0)
-  updatedAt DateTime @updatedAt
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id          String     @id @default(uuid())
+  userId      String
+  workspaceId String?
+  month       String // "YYYY-MM"
+  aiReplies   Int        @default(0)
+  updatedAt   DateTime   @updatedAt
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
 
   @@unique([userId, month])
+  @@unique([workspaceId, month])
   @@index([month])
 }
 
@@ -327,10 +496,217 @@ model AdminAction {
   adminEmail   String
   targetUserId String
   targetEmail  String
-  action       String   // "plan" | "limit" | "suspend" | "reactivate"
+  action       String // "plan" | "limit" | "suspend" | "reactivate"
   details      Json?
   createdAt    DateTime @default(now())
 
   @@index([createdAt])
   @@index([targetUserId])
+}
+
+model Subscription {
+  id                     String     @id @default(uuid())
+  userId                 String
+  workspaceId            String?
+  planKey                String
+  interval               String
+  currency               String
+  status                 String
+  provider               String
+  providerSubscriptionId String?
+  currentPeriodEnd       DateTime?
+  trialEndsAt            DateTime?
+  cancelAtPeriodEnd      Boolean    @default(false)
+  createdAt              DateTime   @default(now())
+  updatedAt              DateTime   @updatedAt
+  user                   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace              Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  @@unique([provider, providerSubscriptionId])
+  @@index([userId, status])
+  @@index([planKey])
+  @@index([workspaceId, status])
+}
+
+model PaddleWebhookEvent {
+  eventId        String     @id
+  occurredAt     DateTime
+  subscriptionId String?
+  userId         String?
+  workspaceId    String?
+  processedAt    DateTime   @default(now())
+  workspace      Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  @@index([subscriptionId, occurredAt])
+  @@index([workspaceId])
+}
+
+model AddOn {
+  id                     String     @id @default(uuid())
+  userId                 String
+  workspaceId            String?
+  key                    String
+  quantity               Int        @default(1)
+  status                 String     @default("active")
+  provider               String
+  providerSubscriptionId String?
+  currentPeriodEnd       DateTime?
+  createdAt              DateTime   @default(now())
+  updatedAt              DateTime   @updatedAt
+  user                   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace              Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([key])
+  @@index([workspaceId, status])
+}
+
+model Workspace {
+  id               String                   @id @default(uuid())
+  name             String
+  slug             String                   @unique
+  ownerUserId      String
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+  owner            User                     @relation("WorkspaceOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  defaultForUsers  User[]                   @relation("DefaultWorkspace")
+  members          WorkspaceMember[]
+  invites          WorkspaceInvite[]
+  agents           AiAgent[]
+  billingProfile   WorkspaceBillingProfile?
+  setupInvoices    SetupInvoice[]
+  autoReplyChanges AutoReplyChange[]
+  documentChunks   DocumentChunk[]
+  tickets          Ticket[]
+  chatSessions     ChatSession[]
+  complaints       Complaint[]
+  leads            Lead[]
+  followUpCycles   FollowUpCycle[]
+  followUpJobs     FollowUpJob[]
+  leadAuditLogs    LeadAuditLog[]
+  aiUsage          AiUsage[]
+  subscriptions    Subscription[]
+  paddleEvents     PaddleWebhookEvent[]
+  addOns           AddOn[]
+
+  @@index([ownerUserId])
+}
+
+model WorkspaceMember {
+  id          String    @id @default(uuid())
+  workspaceId String
+  userId      String
+  role        String    @default("agent")
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId, revokedAt])
+}
+
+model WorkspaceInvite {
+  id              String    @id @default(uuid())
+  workspaceId     String
+  email           String
+  role            String
+  tokenHash       String    @unique
+  expiresAt       DateTime
+  acceptedAt      DateTime?
+  revokedAt       DateTime?
+  invitedByUserId String
+  createdAt       DateTime  @default(now())
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedBy       User      @relation("InviteCreator", fields: [invitedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([workspaceId, email])
+  @@index([workspaceId, expiresAt, acceptedAt, revokedAt])
+}
+
+model AiAgent {
+  id           String                 @id @default(uuid())
+  workspaceId  String
+  name         String
+  description  String?                @db.Text
+  instructions String?                @db.Text
+  settings     Json?
+  isActive     Boolean                @default(true)
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  workspace    Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channels     AgentChannel[]
+  sources      AgentKnowledgeSource[]
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId, isActive])
+}
+
+model AgentChannel {
+  id      String  @id @default(uuid())
+  agentId String
+  channel String
+  agent   AiAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, channel])
+}
+
+model AgentKnowledgeSource {
+  id         String  @id @default(uuid())
+  agentId    String
+  sourceType String
+  sourceId   String
+  agent      AiAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, sourceType, sourceId])
+}
+
+model WorkspaceBillingProfile {
+  id                 String    @id @default(uuid())
+  workspaceId        String    @unique
+  customerName       String?
+  customerEmail      String?
+  customerAddress    String?   @db.Text
+  customerCountry    String?
+  updatedAt          DateTime  @updatedAt
+  workspace          Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model SetupInvoice {
+  id                  String    @id @default(uuid())
+  workspaceId         String
+  planKey             String
+  invoiceNumber       String    @unique
+  amount              Int
+  currency            String
+  status              String    @default("pending")
+  customerEmail       String
+  paymentUrl          String?
+  paddleTransactionId String?   @unique
+  idempotencyKey      String    @unique
+  dueAt               DateTime
+  sentAt              DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+}
+
+model Inquiry {
+  id        String   @id @default(uuid())
+  type      String
+  name      String
+  email     String
+  phone     String?
+  company   String?
+  message   String   @db.Text
+  os        String?
+  ram       String?
+  cpu       String?
+  gpu       String?
+  status    String   @default("new")
+  createdAt DateTime @default(now())
+
+  @@index([type, createdAt])
 }

@@ -9,6 +9,15 @@ export const fakeAutoReplyChanges = [];
 let nextId = 1;
 
 export const mockPrismaClient = {
+  $transaction: vi.fn(async callback => {
+    const eventSnapshot = [...(mockPrismaClient._paddleWebhookEvents || [])];
+    try {
+      return await callback(mockPrismaClient);
+    } catch (err) {
+      mockPrismaClient._paddleWebhookEvents = eventSnapshot;
+      throw err;
+    }
+  }),
   autoReplyChange: {
     create: vi.fn(async ({ data }) => {
       const record = { id: `arc-${nextId++}`, createdAt: new Date(), ...data };
@@ -47,6 +56,39 @@ export const mockPrismaClient = {
       return user;
     }),
     updateMany: vi.fn(async () => ({ count: 0 })),
+    findFirst: vi.fn(async ({ where } = {}) => {
+      if (where?.OR) {
+        return fakeUsers.find(user =>
+          where.OR.some(condition =>
+            (condition.paddleCustomerId && user.paddleCustomerId === condition.paddleCustomerId) ||
+            (condition.paddleSubscriptionId && user.paddleSubscriptionId === condition.paddleSubscriptionId)
+          )
+        ) || null;
+      }
+      return null;
+    }),
+  },
+  paddleWebhookEvent: {
+    create: vi.fn(async ({ data }) => {
+      const existing = mockPrismaClient._paddleWebhookEvents?.find(event => event.eventId === data.eventId);
+      if (existing) {
+        const error = new Error('Unique constraint failed');
+        error.code = 'P2002';
+        throw error;
+      }
+      if (!mockPrismaClient._paddleWebhookEvents) mockPrismaClient._paddleWebhookEvents = [];
+      mockPrismaClient._paddleWebhookEvents.push({ ...data });
+      return data;
+    }),
+    findFirst: vi.fn(async ({ where } = {}) => {
+      const events = mockPrismaClient._paddleWebhookEvents || [];
+      return events
+        .filter(event =>
+          event.subscriptionId === where?.subscriptionId &&
+          event.eventId !== where?.eventId?.not
+        )
+        .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())[0] || null;
+    }),
   },
   ticket: {
     upsert: vi.fn(async ({ create, update, where }) => {
