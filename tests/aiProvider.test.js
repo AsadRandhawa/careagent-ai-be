@@ -405,9 +405,11 @@ describe('Multi-AI Provider System', () => {
         .mockResolvedValueOnce([{ content: 'BSCS Tuition Fee (per semester): 120,000 PKR', docName: 'fees.pdf', similarity: 0.92 }])
         .mockResolvedValueOnce([{ content: 'Campus address: Lahore', docName: '[Curated Fact] Address', triggerPattern: '\\baddress\\b' }]);
 
-      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      let localMessages;
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
         const u = String(url);
         if (u.includes('127.0.0.1:8080/v1/chat/completions')) {
+          localMessages = JSON.parse(options.body).messages;
           return new Response(
             JSON.stringify({
               id: 'chatcmpl-local-1',
@@ -441,6 +443,9 @@ describe('Multi-AI Provider System', () => {
       expect(res.status).toBe('draft');
       expect(res.draft).toContain('120,000 PKR');
       expect(res.draft).not.toContain('<think>');
+      expect(localMessages[0].content).toContain('Relevant knowledge base content');
+      expect(localMessages[0].content).toContain('BSCS Tuition Fee (per semester): 120,000 PKR');
+      expect(localMessages[0].content).toContain('Campus address: Lahore');
 
       // Suspended user is still blocked
       user.suspended = true;
@@ -453,6 +458,7 @@ describe('Multi-AI Provider System', () => {
       user.suspended = false;
       user.replyLimitOverride = 5;
       mockPrismaClient.aiUsage.findUnique = vi.fn(async () => ({ aiReplies: 5 }));
+      mockPrismaClient.$queryRaw = vi.fn(async () => [{ cnt: 0 }]);
       const unlimitedLocalRes = await generateNativeDraft(user.id, {
         customerName: 'Ali',
         messageText: 'Hi again',
@@ -466,6 +472,42 @@ describe('Multi-AI Provider System', () => {
       ).rejects.toThrow(/used all 5 AI replies/i);
 
       fetchSpy.mockRestore();
+    });
+
+    it('does not generate a reply without KB context when indexed knowledge cannot be searched', async () => {
+      const user = seedUser({
+        aiProvider: 'local',
+        localAiBaseUrl: 'http://127.0.0.1:8080/v1',
+        localAiModel: 'qwen3-4b-instruct',
+      });
+      mockPrismaClient.$queryRaw = vi.fn()
+        .mockResolvedValueOnce([{ cnt: 1 }])
+        .mockRejectedValueOnce(new Error('vector search unavailable'));
+
+      let localGenerationCalled = false;
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+        if (String(url).includes('127.0.0.1:8080/v1/chat/completions')) {
+          localGenerationCalled = true;
+          return new Response('{}', { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({ data: [{ embedding: Array(1536).fill(0.01) }] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      });
+
+      try {
+        await expect(
+          generateNativeDraft(user.id, {
+            customerName: 'Ali',
+            messageText: 'What are your fees?',
+            channel: 'whatsapp',
+          })
+        ).rejects.toThrow(/knowledge base search failed/i);
+        expect(localGenerationCalled).toBe(false);
+      } finally {
+        fetchSpy.mockRestore();
+      }
     });
 
     it('injects after-hours lead capture instructions outside 9am-5pm and omits them during office hours', async () => {

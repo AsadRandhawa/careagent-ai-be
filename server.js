@@ -2747,6 +2747,13 @@ app.get('/api/tickets/stats/details', authenticateToken, async (req, res) => {
 
 const EMBEDDING_MODEL = 'text-embedding-3-small'; // 1536 dims — matches schema.prisma's DocumentChunk.embedding vector(1536)
 
+class KnowledgeBaseSearchError extends Error {
+  constructor() {
+    super('Knowledge Base search failed. Check the backend embeddings service configuration and index, then retry.');
+    this.name = 'KnowledgeBaseSearchError';
+  }
+}
+
 function chunkText(text, maxChars = 1500) {
   const sentences = (text || '')
     .replace(/\r\n/g, '\n')
@@ -3043,10 +3050,10 @@ async function findRelevantChunks(userId, query, topK = 5) {
 
     return matches;
   } catch (err) {
-    // Fail soft: a broken retrieval step shouldn't take down drafting —
-    // it should just mean the draft proceeds with less KB context.
-    console.error('[RAG] Similarity search failed, proceeding without KB context:', err.message);
-    return [];
+    // Never let a provider draft as if no business knowledge matched when
+    // indexed content exists but retrieval itself failed.
+    console.error('[RAG] Similarity search failed:', err.message);
+    throw new KnowledgeBaseSearchError();
   }
 }
 
@@ -3579,6 +3586,9 @@ app.post('/api/ai/draft', authenticateToken, async (req, res) => {
   } catch (error) {
     if (error instanceof AiBlockedError) {
       return res.status(error.reason === 'suspended' ? 403 : 402).json({ error: error.message, reason: error.reason });
+    }
+    if (error instanceof KnowledgeBaseSearchError) {
+      return res.status(503).json({ error: error.message, reason: 'knowledge_base_unavailable' });
     }
     if (error instanceof LocalAiError) {
       return res.status(error.statusCode || 502).json({ error: error.message, category: error.category, provider: 'local' });
