@@ -632,6 +632,7 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: ACCESS_TOKEN_TTL });
     res.json({ token });
   } catch (err) {
+    console.error('[auth/login] error:', err.message);
     res.status(500).json({ error: 'Failed to login' });
   }
 });
