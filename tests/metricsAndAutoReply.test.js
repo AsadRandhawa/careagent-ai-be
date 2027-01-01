@@ -400,6 +400,45 @@ describe('Dashboard Metrics & Details Endpoint Alignment (All 7 Metrics)', () =>
     expect(detailsRes.body.items.length).toBe(4);
   });
 
+  it('excludes legacy Gmail escalations from dashboard counts and escalation details', async () => {
+    const now = new Date();
+    fakeTickets.push(
+      { id: 'wa-escalated', userId, channel: 'whatsapp', status: 'escalated', receivedAt: now, updatedAt: now },
+      { id: 'gmail-escalated', userId, channel: 'gmail', status: 'escalated', receivedAt: now, updatedAt: now },
+      ...Array.from({ length: 5 }, (_, i) => ({
+        id: `wa-resolved-${i}`, userId, channel: 'whatsapp', status: 'resolved', receivedAt: now, resolvedAt: now, updatedAt: now,
+      })),
+      { id: 'gmail-resolved', userId, channel: 'gmail', status: 'resolved', receivedAt: now, resolvedAt: now, updatedAt: now },
+    );
+    fakeChatSessions.push({
+      id: 'active-escalated-session',
+      userId,
+      status: 'active',
+      escalated: true,
+      messages: [],
+    });
+
+    const statsRes = await request(app)
+      .get('/api/tickets/stats?days=30')
+      .set('Authorization', `Bearer ${token}`);
+    const detailsRes = await request(app)
+      .get('/api/tickets/stats/details?metric=escalation&days=30')
+      .set('Authorization', `Bearer ${token}`);
+    const resolutionRes = await request(app)
+      .get('/api/tickets/stats/details?metric=resolution&days=30')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(statsRes.status).toBe(200);
+    expect(detailsRes.status).toBe(200);
+    expect(resolutionRes.status).toBe(200);
+    expect(statsRes.body.escalated).toBe(2); // WhatsApp ticket + active website chat
+    expect(statsRes.body.escalationRate).toBe('16.7%');
+    expect(statsRes.body.resolvedThisPeriod).toBe(resolutionRes.body.count);
+    expect(detailsRes.body.escalatedCount).toBe(1);
+    expect(detailsRes.body.totalDecided).toBe(6);
+    expect(detailsRes.body.items.map(item => item.id)).toEqual(['wa-escalated']);
+  });
+
   // METRICS 4-7: Lead Report Cards
   it('Metrics 4-7: Lead Report card counts strictly equal modal counts via shared predicates', async () => {
     const seededLeads = [

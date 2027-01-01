@@ -38,7 +38,7 @@ export const DEFAULT_LEAD_AUTOMATION_CONFIG = {
 
 export const VALID_QUALIFICATION_STATUSES = ['NEW', 'QUALIFIED', 'ELIMINATED'];
 export const VALID_ENGAGEMENT_STATUSES = ['ACTIVE', 'WAITING_FOR_REPLY', 'NOT_REPLYING', 'LOST'];
-export const VALID_LEAD_GROUPS = ['new', 'hot', 'qualified', 'eliminated', 'not_replying'];
+export const VALID_LEAD_GROUPS = ['new', 'hot', 'qualified', 'eliminated', 'not_replying', 'fee_submitted'];
 export const VALID_LEAD_PERIODS = ['today', 'week', 'month'];
 
 function timeZoneParts(date, timeZone) {
@@ -125,6 +125,7 @@ export function buildLeadGroupWhere({
   if (group === 'qualified') where.qualificationStatus = 'QUALIFIED';
   if (group === 'eliminated') where.qualificationStatus = 'ELIMINATED';
   if (group === 'not_replying') where.engagementStatus = 'NOT_REPLYING';
+  if (group === 'fee_submitted') where.leadStatus = 'Fee Submitted';
   return { where, range };
 }
 
@@ -133,6 +134,7 @@ export function leadMatchesGroup(lead, group) {
   if (group === 'qualified') return lead.qualificationStatus === 'QUALIFIED';
   if (group === 'eliminated') return lead.qualificationStatus === 'ELIMINATED';
   if (group === 'not_replying') return lead.engagementStatus === 'NOT_REPLYING';
+  if (group === 'fee_submitted') return lead.leadStatus === 'Fee Submitted';
   return true;
 }
 

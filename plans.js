@@ -20,8 +20,8 @@ export const PLAN_CATALOG = {
     status: 'Pilot',
     benchmarkingRequired: true,
     cta: 'Join Edge pilot',
-    bestFor: 'Small teams starting with local customer care.',
-    aiProcessing: 'Customer device',
+    bestFor: 'Small teams starting with customer-care automation.',
+    aiProcessing: 'OpenAI or Local AI (selected in AI Models)',
     setup: 'Free self-service',
     prices: {
       pkr: { monthly: 2999, annual: 29990 },
@@ -47,7 +47,7 @@ export const PLAN_CATALOG = {
     benchmarkingRequired: true,
     cta: 'Join Edge pilot',
     bestFor: 'Growing teams using two customer channels.',
-    aiProcessing: 'Customer device',
+    aiProcessing: 'OpenAI or Local AI (selected in AI Models)',
     setup: 'PKR 5,000',
     setupPkr: 5000,
     prices: {
@@ -74,7 +74,7 @@ export const PLAN_CATALOG = {
     benchmarkingRequired: true,
     cta: 'Join Edge pilot',
     bestFor: 'Multi-channel teams needing more capacity.',
-    aiProcessing: 'Customer device',
+    aiProcessing: 'OpenAI or Local AI (selected in AI Models)',
     setup: 'PKR 10,000',
     setupPkr: 10000,
     prices: {
@@ -326,7 +326,7 @@ export const DEPLOYMENT_TEXT = {
   private:
     'Dedicated GPU infrastructure hosted at Flint Sol would enable internally trained and optimised models to be integrated with CareAgent. The intended service offers higher computational capacity and continuous availability without requiring a customer laptop to remain operational. Actual capacity, uptime and security controls will depend on the deployed infrastructure and validation.',
   billing:
-    'Platform subscription, extra AI consumption, messaging provider charges (WhatsApp, SMS, OTP), custom development and taxes are invoiced separately. WhatsApp: billed by Meta to your WhatsApp Business account.',
+    'Platform subscriptions are paid through the selected checkout. Extra AI consumption, messaging provider charges (WhatsApp, SMS, OTP), custom development and applicable taxes are billed separately. WhatsApp: billed by Meta to your WhatsApp Business account.',
 };
 
 export function getPlan(planKey) {

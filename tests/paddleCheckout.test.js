@@ -111,6 +111,79 @@ describe('Paddle server-side checkout transaction', () => {
     });
   });
 
+  it('adds the Edge Plus one-time setup fee to the subscription checkout', async () => {
+    const user = { id: 'user-1', email: 'test@example.com', paddleCustomerId: 'ctm_existing' };
+    fakeUsers.push(user);
+    vi.stubEnv('PADDLE_PRICE_EDGE_PLUS_USD_MONTHLY', 'pri_edge_plus_monthly');
+    vi.stubEnv('PADDLE_SETUP_PRICE_EDGE_PLUS_USD', 'pri_edge_plus_setup');
+
+    const response = await request(app)
+      .post('/api/paddle/create-transaction')
+      .set('Authorization', `Bearer ${tokenFor(user)}`)
+      .send({ planKey: 'edge_plus', interval: 'monthly' });
+
+    expect(response.status).toBe(201);
+    expect(mockPaddle.transactions.create).toHaveBeenCalledWith({
+      items: [
+        { priceId: 'pri_edge_plus_monthly', quantity: 1 },
+        { priceId: 'pri_edge_plus_setup', quantity: 1 },
+      ],
+      customData: { userId: 'user-1' },
+      collectionMode: 'automatic',
+      currencyCode: 'USD',
+      customerId: 'ctm_existing',
+    });
+  });
+
+  it('does not open Edge Plus checkout when its setup fee price is missing', async () => {
+    const user = { id: 'user-1', email: 'test@example.com', paddleCustomerId: 'ctm_existing' };
+    fakeUsers.push(user);
+    vi.stubEnv('PADDLE_PRICE_EDGE_PLUS_USD_MONTHLY', 'pri_edge_plus_monthly');
+    vi.stubEnv('PADDLE_SETUP_PRICE_EDGE_PLUS_USD', '');
+
+    const response = await request(app)
+      .post('/api/paddle/create-transaction')
+      .set('Authorization', `Bearer ${tokenFor(user)}`)
+      .send({ planKey: 'edge_plus', interval: 'monthly' });
+
+    expect(response.status).toBe(503);
+    expect(response.body.error).toContain('PADDLE_SETUP_PRICE_EDGE_PLUS_USD');
+    expect(mockPaddle.transactions.create).not.toHaveBeenCalled();
+  });
+
+  it('identifies the missing Edge Pro setup price environment variable', async () => {
+    const user = { id: 'user-1', email: 'test@example.com', paddleCustomerId: 'ctm_existing' };
+    fakeUsers.push(user);
+    vi.stubEnv('PADDLE_PRICE_EDGE_PRO_USD_MONTHLY', 'pri_edge_pro_monthly');
+    vi.stubEnv('PADDLE_SETUP_PRICE_EDGE_PRO_USD', '');
+
+    const response = await request(app)
+      .post('/api/paddle/create-transaction')
+      .set('Authorization', `Bearer ${tokenFor(user)}`)
+      .send({ planKey: 'edge_pro', interval: 'monthly' });
+
+    expect(response.status).toBe(503);
+    expect(response.body.error).toContain('PADDLE_SETUP_PRICE_EDGE_PRO_USD');
+    expect(mockPaddle.transactions.create).not.toHaveBeenCalled();
+  });
+
+  it('explains when Paddle has no default payment link configured', async () => {
+    const user = { id: 'user-1', email: 'test@example.com', paddleCustomerId: 'ctm_existing' };
+    fakeUsers.push(user);
+    vi.stubEnv('PADDLE_PRICE_EDGE_LITE_USD_MONTHLY', 'pri_edge_lite_monthly');
+    mockPaddle.transactions.create.mockRejectedValueOnce(
+      new Error('Cannot create a transaction or open a checkout as no default payment link has been set for this account.'),
+    );
+
+    const response = await request(app)
+      .post('/api/paddle/create-transaction')
+      .set('Authorization', `Bearer ${tokenFor(user)}`)
+      .send({ planKey: 'edge_lite', interval: 'monthly' });
+
+    expect(response.status).toBe(503);
+    expect(response.body.error).toContain('Set a default payment link in Paddle Checkout settings.');
+  });
+
   it.each(['active', 'trialing', 'past_due'])(
     'blocks checkout when a Paddle subscription is %s',
     async status => {

@@ -138,6 +138,7 @@ function attachLeadMocks() {
         if (where?.userId && l.userId !== where.userId) return false;
         if (where?.qualificationStatus && l.qualificationStatus !== where.qualificationStatus) return false;
         if (where?.engagementStatus && l.engagementStatus !== where.engagementStatus) return false;
+        if (where?.leadStatus && l.leadStatus !== where.leadStatus) return false;
         if (where?.channel && l.channel !== where.channel) return false;
         if (where?.interestLevel && l.interestLevel !== where.interestLevel) return false;
         if (where?.createdAt?.gte && new Date(l.createdAt) < where.createdAt.gte) return false;
@@ -159,6 +160,7 @@ function attachLeadMocks() {
         if (where?.userId && l.userId !== where.userId) return false;
         if (where?.qualificationStatus && l.qualificationStatus !== where.qualificationStatus) return false;
         if (where?.engagementStatus && l.engagementStatus !== where.engagementStatus) return false;
+        if (where?.leadStatus && l.leadStatus !== where.leadStatus) return false;
         if (where?.channel && l.channel !== where.channel) return false;
         if (where?.interestLevel && l.interestLevel !== where.interestLevel) return false;
         if (where?.createdAt?.gte && new Date(l.createdAt) < where.createdAt.gte) return false;
@@ -392,6 +394,19 @@ describe('Intelligent Lead Qualification & Automated Follow-up System', () => {
     });
     const token = makeToken(user.id, user.email);
 
+    const hotRes = await request(app)
+      .patch('/api/leads/l-api-1/classification')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ interestLevel: 'Hot' });
+    expect(hotRes.status).toBe(200);
+    expect(hotRes.body.interestLevel).toBe('Hot');
+
+    const invalidInterestRes = await request(app)
+      .patch('/api/leads/l-api-1/classification')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ interestLevel: 'Urgent' });
+    expect(invalidInterestRes.status).toBe(400);
+
     const badRes = await request(app)
       .patch('/api/leads/l-api-1/classification')
       .set('Authorization', `Bearer ${token}`)
@@ -428,6 +443,14 @@ describe('Intelligent Lead Qualification & Automated Follow-up System', () => {
         engagementStatus: 'NOT_REPLYING',
         createdAt: new Date('2026-12-26T05:00:00.000Z'),
         updatedAt: new Date('2026-12-26T05:00:00.000Z'),
+      },
+      {
+        id: 'today-fee-submitted',
+        userId: user.id,
+        name: 'Today Fee Submitted',
+        leadStatus: 'Fee Submitted',
+        createdAt: new Date('2026-12-26T05:30:00.000Z'),
+        updatedAt: new Date('2026-12-26T05:30:00.000Z'),
       },
       {
         id: 'today-eliminated',
@@ -468,9 +491,9 @@ describe('Intelligent Lead Qualification & Automated Follow-up System', () => {
         .set('Authorization', `Bearer ${token}`);
       expect(statsRes.status).toBe(200);
       expect(statsRes.body.period).toBe(period);
-      expect(statsRes.body.overallTotalLeads).toBe(4);
+      expect(statsRes.body.overallTotalLeads).toBe(5);
 
-      for (const group of ['new', 'hot', 'qualified', 'eliminated', 'not_replying']) {
+      for (const group of ['new', 'hot', 'qualified', 'eliminated', 'not_replying', 'fee_submitted']) {
         const listRes = await request(app)
           .get(`/api/leads?period=${period}&group=${group}&page=1&pageSize=25`)
           .set('Authorization', `Bearer ${token}`);
@@ -484,5 +507,6 @@ describe('Intelligent Lead Qualification & Automated Follow-up System', () => {
       .set('Authorization', `Bearer ${token}`);
     expect(todayStats.body.range.start).toBe('2026-12-25T19:00:00.000Z');
     expect(todayStats.body.timeZone).toBe('Asia/Karachi');
+    expect(todayStats.body.counts.fee_submitted).toBe(1);
   });
 });

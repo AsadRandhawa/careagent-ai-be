@@ -17,6 +17,7 @@ import app, {
   generateNativeDraft,
   extractLeadSignals,
   tryAutoReplyFacebookNative,
+  processMessagesBySender,
   resolveMetaCustomerName,
 } from '../server.js';
 import {
@@ -89,6 +90,34 @@ describe('Multi-AI Provider System', () => {
   afterEach(() => {
     process.env = { ...originalEnv };
     vi.restoreAllMocks();
+  });
+
+  describe('WhatsApp batch scheduling', () => {
+    it('keeps messages from one sender ordered while processing different senders concurrently', async () => {
+      const messages = [
+        { sender: 'customer-a', id: 'a1' },
+        { sender: 'customer-a', id: 'a2' },
+        { sender: 'customer-b', id: 'b1' },
+        { sender: 'customer-c', id: 'c1' },
+      ];
+      const started = [];
+      const completed = [];
+      let active = 0;
+      let peakActive = 0;
+
+      await processMessagesBySender(messages, message => message.sender, async message => {
+        started.push(message.id);
+        active += 1;
+        peakActive = Math.max(peakActive, active);
+        await new Promise(resolve => setTimeout(resolve, 5));
+        completed.push(message.id);
+        active -= 1;
+      });
+
+      expect(peakActive).toBe(2);
+      expect(started.indexOf('a2')).toBeGreaterThan(started.indexOf('a1'));
+      expect(completed.indexOf('a2')).toBeGreaterThan(completed.indexOf('a1'));
+    });
   });
 
   describe('Defaults, Persistence & Secret Protection', () => {
@@ -446,6 +475,7 @@ describe('Multi-AI Provider System', () => {
       expect(localMessages[0].content).toContain('Relevant knowledge base content');
       expect(localMessages[0].content).toContain('BSCS Tuition Fee (per semester): 120,000 PKR');
       expect(localMessages[0].content).toContain('Campus address: Lahore');
+      expect(localMessages[0].content).toContain('answer directly in 1–3 short sentences');
 
       // Suspended user is still blocked
       user.suspended = true;
